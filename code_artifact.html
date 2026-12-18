@@ -1,0 +1,945 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>學期排課表 - 智慧排課助手</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Google Fonts: Noto Sans TC 確保繁體中文顯示清晰美觀 -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- 引入 Lucide Icons 圖示庫 -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Noto Sans TC"', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* 自訂滾動條樣式 */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        /* 動畫效果 */
+        @keyframes modalFadeIn {
+            from { opacity: 0; transform: scale(0.96) translateY(8px); }
+            to { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        .animate-modal {
+            animation: modalFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        /* 課表表格樣式微調 */
+        .timetable-cell {
+            transition: background-color 0.15s ease;
+        }
+        .timetable-cell:hover {
+            background-color: #f8fafc;
+        }
+
+        /* 列印專用樣式 (@media print) */
+        @media print {
+            @page {
+                size: landscape;
+                margin: 10mm;
+            }
+            body {
+                background-color: #ffffff !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+            .print-only {
+                display: block !important;
+            }
+            .print-container {
+                box-shadow: none !important;
+                border: none !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                max-width: 100% !important;
+            }
+            .table-wrapper {
+                overflow: visible !important;
+                border: 1px solid #cbd5e1 !important;
+            }
+            table {
+                width: 100% !important;
+                border-collapse: collapse !important;
+            }
+            th, td {
+                border: 1px solid #cbd5e1 !important;
+            }
+            .course-card {
+                box-shadow: none !important;
+                border-width: 1px !important;
+            }
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans antialiased min-h-screen flex flex-col">
+
+    <!-- 頂部導覽與工具列 -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 no-print shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5">
+            <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                
+                <!-- 標題與統計數據 -->
+                <div class="flex flex-wrap items-center justify-between lg:justify-start gap-4">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm">
+                            <i data-lucide="calendar-days" class="w-5 h-5"></i>
+                        </div>
+                        <div>
+                            <h1 class="text-lg font-bold text-slate-900 leading-tight">學期排課表</h1>
+                            <p class="text-xs text-slate-500">點擊空白處新增課程</p>
+                        </div>
+                    </div>
+
+                    <!-- 即時統計膠囊 -->
+                    <div class="flex items-center gap-2 bg-slate-100 px-3 py-1.5 rounded-full text-xs sm:text-sm font-medium">
+                        <span class="flex items-center gap-1.5 text-slate-600">
+                            <i data-lucide="book-open" class="w-3.5 h-3.5 text-indigo-500"></i>
+                            課程數：<strong id="statCourseCount" class="text-slate-900">0</strong> 門
+                        </span>
+                        <span class="text-slate-300">|</span>
+                        <span class="flex items-center gap-1.5 text-slate-600">
+                            <i data-lucide="award" class="w-3.5 h-3.5 text-amber-500"></i>
+                            總學分：<strong id="statCreditCount" class="text-slate-900">0</strong> 學分
+                        </span>
+                    </div>
+                </div>
+
+                <!-- 功能按鈕群 -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <!-- 顯示週末開關 -->
+                    <button id="toggleWeekendBtn" onclick="toggleWeekend()" 
+                        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer">
+                        <i data-lucide="calendar-range" class="w-4 h-4 text-slate-500"></i>
+                        <span id="weekendBtnText">顯示週末</span>
+                    </button>
+
+                    <!-- 顯示晚間節次開關 -->
+                    <button id="toggleEveningBtn" onclick="toggleEvening()" 
+                        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer">
+                        <i data-lucide="moon" class="w-4 h-4 text-slate-500"></i>
+                        <span id="eveningBtnText">晚間節次</span>
+                    </button>
+
+                    <div class="h-5 w-px bg-slate-200 mx-0.5 hidden sm:block"></div>
+
+                    <!-- 載入範例 -->
+                    <button onclick="loadSampleData()" 
+                        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition-colors cursor-pointer">
+                        <i data-lucide="sparkles" class="w-4 h-4"></i>
+                        <span>載入範例</span>
+                    </button>
+
+                    <!-- 清空課表 -->
+                    <button onclick="openClearConfirm()" 
+                        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium bg-rose-50 text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        <span>清空</span>
+                    </button>
+
+                    <!-- 列印 / PDF -->
+                    <button onclick="window.print()" 
+                        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium bg-slate-800 text-white hover:bg-slate-900 transition-colors shadow-sm cursor-pointer">
+                        <i data-lucide="printer" class="w-4 h-4"></i>
+                        <span class="hidden sm:inline">列印 / PDF</span>
+                        <span class="sm:hidden">列印</span>
+                    </button>
+
+                    <!-- 新增課程主按鈕 -->
+                    <button onclick="openCourseModal()" 
+                        class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 transition-colors shadow-sm cursor-pointer">
+                        <i data-lucide="plus" class="w-4 h-4"></i>
+                        <span>新增課程</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- 主內容區：課表檢視 -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-5 print-container">
+        
+        <!-- 列印時顯示的標題資訊 -->
+        <div class="hidden print-only mb-4 flex items-end justify-between border-b border-slate-300 pb-2">
+            <div>
+                <h2 class="text-xl font-bold text-slate-900">我的學期課表</h2>
+                <p class="text-xs text-slate-600 mt-0.5" id="printStatsSummary">總課程數：0 門 ｜ 總學分數：0 學分</p>
+            </div>
+            <p class="text-xs text-slate-500">製表日期：<span id="printDate"></span></p>
+        </div>
+
+        <!-- 課表外框卡片 -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden table-wrapper">
+            <div class="overflow-x-auto">
+                <table class="w-full border-collapse table-fixed min-w-[700px]" id="timetableTable">
+                    <thead id="timetableHead">
+                        <!-- 由 JS 動態產生表頭 -->
+                    </thead>
+                    <tbody id="timetableBody">
+                        <!-- 由 JS 動態產生節次與課程卡片 -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- 底部提示 -->
+        <div class="mt-4 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-2 no-print px-1">
+            <div class="flex items-center gap-4">
+                <span class="flex items-center gap-1">
+                    <i data-lucide="mouse-pointer-click" class="w-3.5 h-3.5"></i>
+                    點擊空白格子快速新增
+                </span>
+                <span class="flex items-center gap-1">
+                    <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
+                    點擊課程卡片編輯或刪除
+                </span>
+            </div>
+            <div class="flex items-center gap-1 text-emerald-600">
+                <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
+                資料自動儲存於瀏覽器
+            </div>
+        </div>
+    </main>
+
+    <!-- 新增 / 編輯課程 Modal 視窗 -->
+    <div id="courseModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-900/40 backdrop-blur-[2px] no-print">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden animate-modal border border-slate-100">
+            <!-- Modal 標題 -->
+            <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+                <h3 id="modalTitle" class="text-lg font-bold text-slate-900 flex items-center gap-2">
+                    <i data-lucide="plus-circle" class="w-5 h-5 text-indigo-600"></i>
+                    新增課程
+                </h3>
+                <button onclick="closeCourseModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200/60 transition-colors cursor-pointer">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- Modal 表單內容 -->
+            <form id="courseForm" onsubmit="saveCourse(event)" class="p-6 overflow-y-auto space-y-4">
+                <input type="hidden" id="courseId">
+
+                <!-- 衝堂警告提示區 -->
+                <div id="conflictWarning" class="hidden rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-sm text-rose-700 flex items-start gap-2.5">
+                    <i data-lucide="alert-triangle" class="w-5 h-5 text-rose-600 shrink-0 mt-0.5"></i>
+                    <div id="conflictMessage" class="leading-relaxed"></div>
+                </div>
+
+                <!-- 課程名稱 -->
+                <div>
+                    <label for="courseName" class="block text-sm font-medium text-slate-700 mb-1">
+                        課程名稱 <span class="text-rose-500">*</span>
+                    </label>
+                    <input type="text" id="courseName" required placeholder="例如：計算機概論、微積分"
+                        class="w-full px-3.5 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-sm transition-all">
+                </div>
+
+                <!-- 教師與教室 -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label for="courseTeacher" class="block text-sm font-medium text-slate-700 mb-1">授課教師</label>
+                        <input type="text" id="courseTeacher" placeholder="例如：王大明 教授"
+                            class="w-full px-3.5 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-sm transition-all">
+                    </div>
+                    <div>
+                        <label for="courseRoom" class="block text-sm font-medium text-slate-700 mb-1">上課教室</label>
+                        <input type="text" id="courseRoom" placeholder="例如：工學院 302"
+                            class="w-full px-3.5 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-sm transition-all">
+                    </div>
+                </div>
+
+                <!-- 星期與學分 -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label for="courseDay" class="block text-sm font-medium text-slate-700 mb-1">星期幾</label>
+                        <select id="courseDay" onchange="checkConflictLive()"
+                            class="w-full px-3.5 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-sm bg-white transition-all">
+                            <option value="1">星期一</option>
+                            <option value="2">星期二</option>
+                            <option value="3">星期三</option>
+                            <option value="4">星期四</option>
+                            <option value="5">星期五</option>
+                            <option value="6">星期六</option>
+                            <option value="7">星期日</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="courseCredits" class="block text-sm font-medium text-slate-700 mb-1">學分數</label>
+                        <input type="number" id="courseCredits" min="0" max="12" step="0.5" value="2"
+                            class="w-full px-3.5 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-sm transition-all">
+                    </div>
+                </div>
+
+                <!-- 開始節次與結束節次 -->
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label for="courseStartPeriod" class="block text-sm font-medium text-slate-700 mb-1">開始節次</label>
+                        <select id="courseStartPeriod" onchange="handleStartPeriodChange(); checkConflictLive();"
+                            class="w-full px-3.5 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-sm bg-white transition-all">
+                            <!-- JS 填入 -->
+                        </select>
+                    </div>
+                    <div>
+                        <label for="courseEndPeriod" class="block text-sm font-medium text-slate-700 mb-1">結束節次</label>
+                        <select id="courseEndPeriod" onchange="checkConflictLive()"
+                            class="w-full px-3.5 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-sm bg-white transition-all">
+                            <!-- JS 填入 -->
+                        </select>
+                    </div>
+                </div>
+
+                <!-- 課程顏色選擇（8 種莫蘭迪/馬卡龍色系） -->
+                <div>
+                    <label class="block text-sm font-medium text-slate-700 mb-2">卡片顏色</label>
+                    <div id="colorPalette" class="grid grid-cols-4 sm:grid-cols-8 gap-2.5">
+                        <!-- JS 動態產生色票按鈕 -->
+                    </div>
+                    <input type="hidden" id="courseColor" value="blue">
+                </div>
+
+                <!-- 備註 -->
+                <div>
+                    <label for="courseNote" class="block text-sm font-medium text-slate-700 mb-1">備註（選填）</label>
+                    <textarea id="courseNote" rows="2" placeholder="例如：需攜帶筆電、期中報告佔 30%"
+                        class="w-full px-3.5 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-sm transition-all resize-none"></textarea>
+                </div>
+
+                <!-- 底部按鈕列 -->
+                <div class="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
+                    <button type="button" id="deleteCourseBtn" onclick="deleteCurrentCourse()"
+                        class="hidden inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium text-rose-600 bg-rose-50 hover:bg-rose-100 transition-colors cursor-pointer">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        刪除課程
+                    </button>
+                    <div class="flex items-center gap-2 ml-auto">
+                        <button type="button" onclick="closeCourseModal()"
+                            class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 transition-colors cursor-pointer">
+                            取消
+                        </button>
+                        <button type="submit" id="saveCourseBtn"
+                            class="px-5 py-2 rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 transition-colors shadow-sm cursor-pointer">
+                            儲存課程
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 清空課表確認視窗 -->
+    <div id="clearConfirmModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-900/40 backdrop-blur-[2px] no-print">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 animate-modal border border-slate-100 text-center">
+            <div class="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+                <i data-lucide="alert-circle" class="w-6 h-6"></i>
+            </div>
+            <h3 class="text-lg font-bold text-slate-900 mb-2">確定要清空課表嗎？</h3>
+            <p class="text-sm text-slate-500 mb-6">此動作將會移除目前所有的課程資料，且無法復原。</p>
+            <div class="flex items-center justify-center gap-3">
+                <button onclick="closeClearConfirm()"
+                    class="flex-1 px-4 py-2.5 rounded-xl text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors cursor-pointer">
+                    取消
+                </button>
+                <button onclick="confirmClearAll()"
+                    class="flex-1 px-4 py-2.5 rounded-xl text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 transition-colors shadow-sm cursor-pointer">
+                    確定清空
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 輕量提示訊息 (Toast) -->
+    <div id="toast" class="fixed bottom-5 right-5 z-50 hidden items-center gap-2 bg-slate-800 text-white px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium no-print transition-all">
+        <i id="toastIcon" data-lucide="info" class="w-4 h-4 text-emerald-400"></i>
+        <span id="toastText">已儲存</span>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. 基礎設定與資料定義
+        // ==========================================
+
+        const STORAGE_KEY = 'smart_timetable_courses_v1';
+        const SETTINGS_KEY = 'smart_timetable_settings_v1';
+
+        // 星期對照表
+        const DAYS = [
+            { id: 1, label: '星期一', short: '週一' },
+            { id: 2, label: '星期二', short: '週二' },
+            { id: 3, label: '星期三', short: '週三' },
+            { id: 4, label: '星期四', short: '週四' },
+            { id: 5, label: '星期五', short: '週五' },
+            { id: 6, label: '星期六', short: '週六' },
+            { id: 7, label: '星期日', short: '週日' }
+        ];
+
+        // 節次與時間對照表（第 1~10 節為日間，第 11~14 節為晚間）
+        const PERIODS = [
+            { id: 1, label: '1', time: '08:10 - 09:00', isEvening: false },
+            { id: 2, label: '2', time: '09:10 - 10:00', isEvening: false },
+            { id: 3, label: '3', time: '10:10 - 11:00', isEvening: false },
+            { id: 4, label: '4', time: '11:10 - 12:00', isEvening: false },
+            { id: 5, label: '5', time: '12:10 - 13:00', isEvening: false },
+            { id: 6, label: '6', time: '13:10 - 14:00', isEvening: false },
+            { id: 7, label: '7', time: '14:10 - 15:00', isEvening: false },
+            { id: 8, label: '8', time: '15:10 - 16:00', isEvening: false },
+            { id: 9, label: '9', time: '16:10 - 17:00', isEvening: false },
+            { id: 10, label: '10', time: '17:10 - 18:00', isEvening: false },
+            { id: 11, label: 'A', time: '18:30 - 19:20', isEvening: true },
+            { id: 12, label: 'B', time: '19:30 - 20:20', isEvening: true },
+            { id: 13, label: 'C', time: '20:30 - 21:20', isEvening: true },
+            { id: 14, label: 'D', time: '21:30 - 22:20', isEvening: true }
+        ];
+
+        // 8 種柔和的莫蘭迪 / 馬卡龍色系
+        const COLOR_THEMES = {
+            blue:   { name: '霧霾藍', bg: 'bg-[#E6F0FA]', border: 'border-[#B6D2EE]', text: 'text-[#1E4B7A]', sub: 'text-[#426E9C]', swatch: '#B6D2EE' },
+            sage:   { name: '鼠尾草綠', bg: 'bg-[#E8F3EE]', border: 'border-[#B7D8C9]', text: 'text-[#1E5641]', sub: 'text-[#437863]', swatch: '#B7D8C9' },
+            peach:  { name: '蜜桃粉', bg: 'bg-[#FCECE9]', border: 'border-[#F0C5BE]', text: 'text-[#7A2E25]', sub: 'text-[#9C5249]', swatch: '#F0C5BE' },
+            sand:   { name: '燕麥暖黃', bg: 'bg-[#FCF5E5]', border: 'border-[#EED8A8]', text: 'text-[#755317]', sub: 'text-[#997736]', swatch: '#EED8A8' },
+            lilac:  { name: '芋泥紫', bg: 'bg-[#F2ECFA]', border: 'border-[#D5C3ED]', text: 'text-[#4B2E7A]', sub: 'text-[#6F539E]', swatch: '#D5C3ED' },
+            teal:   { name: '湖水青', bg: 'bg-[#E6F5F5]', border: 'border-[#B2DEDE]', text: 'text-[#165959]', sub: 'text-[#397C7C]', swatch: '#B2DEDE' },
+            rose:   { name: '乾燥玫瑰', bg: 'bg-[#FBEBF2]', border: 'border-[#ECC0D4]', text: 'text-[#78264A]', sub: 'text-[#9B4C6E]', swatch: '#ECC0D4' },
+            slate:  { name: '莫蘭迪灰', bg: 'bg-[#EEF1F5]', border: 'border-[#CBD4E0]', text: 'text-[#334155]', sub: 'text-[#59687D]', swatch: '#CBD4E0' }
+        };
+
+        // 應用程式狀態
+        let courses = [];
+        let settings = {
+            showWeekend: false,
+            showEvening: false
+        };
+
+        // ==========================================
+        // 2. 初始化與資料持久化
+        // ==========================================
+
+        window.onload = function() {
+            loadState();
+            initColorPalette();
+            initPeriodSelects();
+            renderTimetable();
+            updatePrintDate();
+            lucide.createIcons();
+        };
+
+        function loadState() {
+            try {
+                const savedCourses = localStorage.getItem(STORAGE_KEY);
+                const savedSettings = localStorage.getItem(SETTINGS_KEY);
+                if (savedCourses) {
+                    courses = JSON.parse(savedCourses);
+                }
+                if (savedSettings) {
+                    settings = { ...settings, ...JSON.parse(savedSettings) };
+                }
+            } catch (e) {
+                console.error('讀取本地資料失敗:', e);
+            }
+            updateToggleButtonsUI();
+        }
+
+        function saveState() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(courses));
+                localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+            } catch (e) {
+                console.error('儲存本地資料失敗:', e);
+            }
+        }
+
+        function updatePrintDate() {
+            const now = new Date();
+            const el = document.getElementById('printDate');
+            if (el) {
+                el.textContent = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')}`;
+            }
+        }
+
+        // ==========================================
+        // 3. 課表核心渲染邏輯
+        // ==========================================
+
+        function renderTimetable() {
+            const visibleDays = settings.showWeekend ? DAYS : DAYS.slice(0, 5);
+            const visiblePeriods = settings.showEvening ? PERIODS : PERIODS.filter(p => !p.isEvening);
+
+            // 1. 渲染表頭
+            const thead = document.getElementById('timetableHead');
+            let headHtml = '<tr class="bg-slate-50 border-b border-slate-200">';
+            headHtml += '<th class="w-24 sm:w-28 py-3 px-2 text-center text-xs font-semibold text-slate-500 border-r border-slate-200">節次 / 時間</th>';
+            visibleDays.forEach(day => {
+                headHtml += `<th class="py-3 px-2 text-center text-sm font-bold text-slate-700 border-r border-slate-200 last:border-r-0">${day.label}</th>`;
+            });
+            headHtml += '</tr>';
+            thead.innerHTML = headHtml;
+
+            // 2. 預先建立佔位追蹤表，用於處理跨節次合併 (rowspan)
+            const occupied = {}; // key: `${dayId}-${periodId}` -> true
+
+            // 3. 渲染表身
+            const tbody = document.getElementById('timetableBody');
+            let bodyHtml = '';
+
+            visiblePeriods.forEach(period => {
+                const isLunchBreak = period.id === 5;
+                bodyHtml += `<tr class="border-b border-slate-200 last:border-b-0 ${isLunchBreak ? 'bg-slate-50/40' : ''}">`;
+                
+                // 左側節次與時間欄
+                bodyHtml += `
+                    <td class="py-2 px-1.5 text-center border-r border-slate-200 bg-slate-50/70 align-middle select-none h-[68px]">
+                        <div class="text-sm font-bold ${period.isEvening ? 'text-indigo-600' : 'text-slate-700'}">第 ${period.label} 節</div>
+                        <div class="text-[11px] text-slate-400 mt-0.5 leading-tight">${period.time}</div>
+                    </td>
+                `;
+
+                // 星期欄位
+                visibleDays.forEach(day => {
+                    const cellKey = `${day.id}-${period.id}`;
+                    if (occupied[cellKey]) {
+                        return; // 此格已被上方跨節次的課程合併，略過
+                    }
+
+                    // 尋找在此節次開始的課程
+                    const course = courses.find(c => c.day === day.id && c.startPeriod === period.id);
+
+                    if (course) {
+                        // 計算在目前可見範圍內的 rowspan
+                        const maxVisiblePeriod = visiblePeriods[visiblePeriods.length - 1].id;
+                        const effectiveEnd = Math.min(course.endPeriod, maxVisiblePeriod);
+                        const span = effectiveEnd - course.startPeriod + 1;
+
+                        // 標記後續節次為已佔用
+                        for (let p = course.startPeriod + 1; p <= effectiveEnd; p++) {
+                            occupied[`${day.id}-${p}`] = true;
+                        }
+
+                        const theme = COLOR_THEMES[course.color] || COLOR_THEMES.blue;
+
+                        bodyHtml += `
+                            <td rowspan="${span}" class="p-1.5 border-r border-slate-200 last:border-r-0 align-top">
+                                <div onclick="openEditModal('${course.id}')" 
+                                    class="course-card h-full min-h-[56px] w-full rounded-xl p-2.5 border ${theme.bg} ${theme.border} ${theme.text} cursor-pointer hover:brightness-[0.97] hover:shadow-sm transition-all flex flex-col justify-between group relative overflow-hidden">
+                                    <div>
+                                        <div class="font-bold text-xs sm:text-sm leading-snug break-words">${escapeHtml(course.name)}</div>
+                                        ${course.room ? `
+                                            <div class="flex items-center gap-1 text-[11px] ${theme.sub} mt-1 leading-tight">
+                                                <i data-lucide="map-pin" class="w-3 h-3 shrink-0 opacity-75"></i>
+                                                <span class="truncate">${escapeHtml(course.room)}</span>
+                                            </div>
+                                        ` : ''}
+                                        ${course.teacher ? `
+                                            <div class="flex items-center gap-1 text-[11px] ${theme.sub} mt-0.5 leading-tight">
+                                                <i data-lucide="user" class="w-3 h-3 shrink-0 opacity-75"></i>
+                                                <span class="truncate">${escapeHtml(course.teacher)}</span>
+                                            </div>
+                                        ` : ''}
+                                    </div>
+                                    <div class="flex items-center justify-between mt-1.5 pt-1 border-t border-black/5">
+                                        <span class="text-[10px] font-medium ${theme.sub}">${course.credits} 學分</span>
+                                        ${course.note ? `<i data-lucide="sticky-note" class="w-3 h-3 ${theme.sub} opacity-70" title="${escapeHtml(course.note)}"></i>` : ''}
+                                    </div>
+                                </div>
+                            </td>
+                        `;
+                    } else {
+                        // 空白格子：點擊即可新增課程
+                        bodyHtml += `
+                            <td onclick="openAddAtCell(${day.id}, ${period.id})" 
+                                class="timetable-cell border-r border-slate-200 last:border-r-0 cursor-pointer group relative align-middle text-center">
+                                <span class="opacity-0 group-hover:opacity-100 transition-opacity inline-flex items-center justify-center w-7 h-7 rounded-full bg-indigo-50 text-indigo-500 no-print">
+                                    <i data-lucide="plus" class="w-4 h-4"></i>
+                                </span>
+                            </td>
+                        `;
+                    }
+                });
+
+                bodyHtml += '</tr>';
+            });
+
+            tbody.innerHTML = bodyHtml;
+            updateStatistics();
+            lucide.createIcons();
+        }
+
+        // 更新統計列與列印摘要
+        function updateStatistics() {
+            const count = courses.length;
+            const totalCredits = courses.reduce((sum, c) => sum + (parseFloat(c.credits) || 0), 0);
+            const creditStr = Number.isInteger(totalCredits) ? totalCredits : totalCredits.toFixed(1);
+
+            document.getElementById('statCourseCount').textContent = count;
+            document.getElementById('statCreditCount').textContent = creditStr;
+            
+            const printSummary = document.getElementById('printStatsSummary');
+            if (printSummary) {
+                printSummary.textContent = `總課程數：${count} 門 ｜ 總學分數：${creditStr} 學分`;
+            }
+        }
+
+        // ==========================================
+        // 4. 開關控制（週末 / 晚間節次）
+        // ==========================================
+
+        function toggleWeekend() {
+            settings.showWeekend = !settings.showWeekend;
+            saveState();
+            updateToggleButtonsUI();
+            renderTimetable();
+        }
+
+        function toggleEvening() {
+            settings.showEvening = !settings.showEvening;
+            saveState();
+            updateToggleButtonsUI();
+            renderTimetable();
+        }
+
+        function updateToggleButtonsUI() {
+            const wBtn = document.getElementById('toggleWeekendBtn');
+            const wText = document.getElementById('weekendBtnText');
+            if (settings.showWeekend) {
+                wBtn.className = 'inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition-colors cursor-pointer';
+                wText.textContent = '隱藏週末';
+            } else {
+                wBtn.className = 'inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer';
+                wText.textContent = '顯示週末';
+            }
+
+            const eBtn = document.getElementById('toggleEveningBtn');
+            const eText = document.getElementById('eveningBtnText');
+            if (settings.showEvening) {
+                eBtn.className = 'inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition-colors cursor-pointer';
+                eText.textContent = '隱藏晚間';
+            } else {
+                eBtn.className = 'inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer';
+                eText.textContent = '晚間節次';
+            }
+        }
+
+        // ==========================================
+        // 5. 表單初始化與課程 Modal 操作
+        // ==========================================
+
+        function initColorPalette() {
+            const container = document.getElementById('colorPalette');
+            container.innerHTML = Object.entries(COLOR_THEMES).map(([key, theme]) => `
+                <button type="button" onclick="selectColor('${key}')" data-color="${key}" title="${theme.name}"
+                    class="color-swatch-btn w-full aspect-square rounded-xl border-2 border-transparent transition-all flex items-center justify-center cursor-pointer hover:scale-105"
+                    style="background-color: ${theme.swatch};">
+                    <i data-lucide="check" class="w-4 h-4 text-slate-800/80 hidden check-icon"></i>
+                </button>
+            `).join('');
+            selectColor('blue');
+        }
+
+        function selectColor(colorKey) {
+            document.getElementById('courseColor').value = colorKey;
+            document.querySelectorAll('.color-swatch-btn').forEach(btn => {
+                const icon = btn.querySelector('.check-icon');
+                if (btn.dataset.color === colorKey) {
+                    btn.classList.add('border-slate-800', 'scale-105', 'shadow-sm');
+                    btn.classList.remove('border-transparent');
+                    icon.classList.remove('hidden');
+                } else {
+                    btn.classList.remove('border-slate-800', 'scale-105', 'shadow-sm');
+                    btn.classList.add('border-transparent');
+                    icon.classList.add('hidden');
+                }
+            });
+        }
+
+        function initPeriodSelects() {
+            const startSelect = document.getElementById('courseStartPeriod');
+            const endSelect = document.getElementById('courseEndPeriod');
+            const optionsHtml = PERIODS.map(p => `<option value="${p.id}">第 ${p.label} 節 (${p.time})</option>`).join('');
+            startSelect.innerHTML = optionsHtml;
+            endSelect.innerHTML = optionsHtml;
+        }
+
+        function handleStartPeriodChange() {
+            const startVal = parseInt(document.getElementById('courseStartPeriod').value);
+            const endSelect = document.getElementById('courseEndPeriod');
+            if (parseInt(endSelect.value) < startVal) {
+                endSelect.value = startVal;
+            }
+        }
+
+        function openCourseModal() {
+            document.getElementById('courseForm').reset();
+            document.getElementById('courseId').value = '';
+            document.getElementById('modalTitle').innerHTML = `<i data-lucide="plus-circle" class="w-5 h-5 text-indigo-600"></i> 新增課程`;
+            document.getElementById('deleteCourseBtn').classList.add('hidden');
+            document.getElementById('saveCourseBtn').textContent = '新增課程';
+            selectColor('blue');
+            hideConflictWarning();
+            showModal('courseModal');
+            lucide.createIcons();
+            checkConflictLive();
+        }
+
+        function openAddAtCell(dayId, periodId) {
+            openCourseModal();
+            document.getElementById('courseDay').value = dayId;
+            document.getElementById('courseStartPeriod').value = periodId;
+            // 預設兩節課（若下一節存在且不衝堂）
+            const nextPeriod = Math.min(periodId + 1, PERIODS[PERIODS.length - 1].id);
+            document.getElementById('courseEndPeriod').value = nextPeriod;
+            checkConflictLive();
+        }
+
+        function openEditModal(courseId) {
+            const course = courses.find(c => c.id === courseId);
+            if (!course) return;
+
+            document.getElementById('courseId').value = course.id;
+            document.getElementById('courseName').value = course.name;
+            document.getElementById('courseTeacher').value = course.teacher || '';
+            document.getElementById('courseRoom').value = course.room || '';
+            document.getElementById('courseCredits').value = course.credits;
+            document.getElementById('courseDay').value = course.day;
+            document.getElementById('courseStartPeriod').value = course.startPeriod;
+            document.getElementById('courseEndPeriod').value = course.endPeriod;
+            document.getElementById('courseNote').value = course.note || '';
+            selectColor(course.color || 'blue');
+
+            document.getElementById('modalTitle').innerHTML = `<i data-lucide="edit-3" class="w-5 h-5 text-indigo-600"></i> 編輯課程`;
+            document.getElementById('deleteCourseBtn').classList.remove('hidden');
+            document.getElementById('saveCourseBtn').textContent = '儲存變更';
+            
+            hideConflictWarning();
+            showModal('courseModal');
+            lucide.createIcons();
+        }
+
+        function closeCourseModal() {
+            hideModal('courseModal');
+        }
+
+        // ==========================================
+        // 6. 衝堂偵測與儲存/刪除邏輯
+        // ==========================================
+
+        function findConflict(day, startPeriod, endPeriod, excludeId = null) {
+            return courses.find(c => {
+                if (excludeId && c.id === excludeId) return false;
+                if (c.day !== day) return false;
+                // 判斷區間重疊：A.start <= B.end && B.start <= A.end
+                return startPeriod <= c.endPeriod && c.startPeriod <= endPeriod;
+            });
+        }
+
+        function checkConflictLive() {
+            const excludeId = document.getElementById('courseId').value || null;
+            const day = parseInt(document.getElementById('courseDay').value);
+            const startPeriod = parseInt(document.getElementById('courseStartPeriod').value);
+            const endPeriod = parseInt(document.getElementById('courseEndPeriod').value);
+
+            const saveBtn = document.getElementById('saveCourseBtn');
+
+            if (endPeriod < startPeriod) {
+                showConflictWarning('結束節次不能早於開始節次，請重新選擇。');
+                saveBtn.disabled = true;
+                saveBtn.classList.add('opacity-50', 'cursor-not-allowed');
+                return true;
+            }
+
+            const conflict = findConflict(day, startPeriod, endPeriod, excludeId);
+            if (conflict) {
+                const dayLabel = DAYS.find(d => d.id === conflict.day)?.label || '';
+                const sLabel = PERIODS.find(p => p.id === conflict.startPeriod)?.label || conflict.startPeriod;
+                const eLabel = PERIODS.find(p => p.id === conflict.endPeriod)?.label || conflict.endPeriod;
+                showConflictWarning(`<strong>衝堂警告！</strong>此時段與現有課程「<strong>${escapeHtml(conflict.name)}</strong>」（${dayLabel} 第 ${sLabel}${sLabel !== eLabel ? `-${eLabel}` : ''} 節）重疊，請調整時間。`);
+                saveBtn.disabled = true;
+                saveBtn.classList.add('opacity-50', 'cursor-not-allowed');
+                return true;
+            }
+
+            hideConflictWarning();
+            saveBtn.disabled = false;
+            saveBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+            return false;
+        }
+
+        function showConflictWarning(htmlMessage) {
+            const box = document.getElementById('conflictWarning');
+            const msg = document.getElementById('conflictMessage');
+            msg.innerHTML = htmlMessage;
+            box.classList.remove('hidden');
+        }
+
+        function hideConflictWarning() {
+            document.getElementById('conflictWarning').classList.add('hidden');
+        }
+
+        function saveCourse(event) {
+            event.preventDefault();
+            if (checkConflictLive()) return;
+
+            const id = document.getElementById('courseId').value;
+            const courseData = {
+                id: id || 'c_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                name: document.getElementById('courseName').value.trim(),
+                teacher: document.getElementById('courseTeacher').value.trim(),
+                room: document.getElementById('courseRoom').value.trim(),
+                credits: parseFloat(document.getElementById('courseCredits').value) || 0,
+                day: parseInt(document.getElementById('courseDay').value),
+                startPeriod: parseInt(document.getElementById('courseStartPeriod').value),
+                endPeriod: parseInt(document.getElementById('courseEndPeriod').value),
+                color: document.getElementById('courseColor').value,
+                note: document.getElementById('courseNote').value.trim()
+            };
+
+            // 若新增了週末或晚間課程，自動開啟對應檢視方便使用者看見
+            if (courseData.day >= 6 && !settings.showWeekend) {
+                settings.showWeekend = true;
+                updateToggleButtonsUI();
+            }
+            if (courseData.endPeriod > 10 && !settings.showEvening) {
+                settings.showEvening = true;
+                updateToggleButtonsUI();
+            }
+
+            if (id) {
+                const idx = courses.findIndex(c => c.id === id);
+                if (idx !== -1) courses[idx] = courseData;
+                showToast('已更新課程資料');
+            } else {
+                courses.push(courseData);
+                showToast('已新增課程');
+            }
+
+            saveState();
+            renderTimetable();
+            closeCourseModal();
+        }
+
+        function deleteCurrentCourse() {
+            const id = document.getElementById('courseId').value;
+            if (!id) return;
+            courses = courses.filter(c => c.id !== id);
+            saveState();
+            renderTimetable();
+            closeCourseModal();
+            showToast('已刪除課程');
+        }
+
+        // ==========================================
+        // 7. 範例課表與清空功能
+        // ==========================================
+
+        function loadSampleData() {
+            courses = [
+                { id: 's1', name: '資料結構與演算法', teacher: '林志明 教授', room: '資電館 201', credits: 3, day: 1, startPeriod: 2, endPeriod: 4, color: 'blue', note: '期中上機考' },
+                { id: 's2', name: '大學英文 (二)', teacher: 'Sarah Chen', room: '人社館 105', credits: 2, day: 1, startPeriod: 6, endPeriod: 7, color: 'peach', note: '' },
+                { id: 's3', name: '線性代數', teacher: '張偉華 教授', room: '理學院 304', credits: 3, day: 2, startPeriod: 1, endPeriod: 3, color: 'sage', note: '作業每週五繳交' },
+                { id: 's4', name: '網頁前端設計', teacher: '陳雅婷 老師', room: '電腦教室 B', credits: 2, day: 2, startPeriod: 6, endPeriod: 8, color: 'lilac', note: '需自備筆電' },
+                { id: 's5', name: '普通物理', teacher: '黃國強 教授', room: '綜合教學 402', credits: 3, day: 3, startPeriod: 2, endPeriod: 4, color: 'sand', note: '' },
+                { id: 's6', name: '羽球體育', teacher: '周子豪 教練', room: '體育館 2F', credits: 1, day: 3, startPeriod: 7, endPeriod: 8, color: 'teal', note: '穿著運動服裝與球鞋' },
+                { id: 's7', name: '資料庫系統', teacher: '李明哲 教授', room: '資電館 305', credits: 3, day: 4, startPeriod: 2, endPeriod: 4, color: 'rose', note: '期末專題分組' },
+                { id: 's8', name: '通識：藝術賞析', teacher: '吳美玲 老師', room: '演藝廳', credits: 2, day: 5, startPeriod: 3, endPeriod: 4, color: 'slate', note: '含一次美術館參訪' }
+            ];
+            saveState();
+            renderTimetable();
+            showToast('已載入範例課表');
+        }
+
+        function openClearConfirm() {
+            if (courses.length === 0) {
+                showToast('目前課表已經是空的囉');
+                return;
+            }
+            showModal('clearConfirmModal');
+        }
+
+        function closeClearConfirm() {
+            hideModal('clearConfirmModal');
+        }
+
+        function confirmClearAll() {
+            courses = [];
+            saveState();
+            renderTimetable();
+            closeClearConfirm();
+            showToast('已清空所有課程');
+        }
+
+        // ==========================================
+        // 8. 通用 UI 工具函式
+        // ==========================================
+
+        function showModal(id) {
+            const el = document.getElementById(id);
+            el.classList.remove('hidden');
+            el.classList.add('flex');
+        }
+
+        function hideModal(id) {
+            const el = document.getElementById(id);
+            el.classList.add('hidden');
+            el.classList.remove('flex');
+        }
+
+        let toastTimer;
+        function showToast(text) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toastText').textContent = text;
+            toast.classList.remove('hidden');
+            toast.classList.add('flex');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.classList.add('hidden');
+                toast.classList.remove('flex');
+            }, 2500);
+        }
+
+        function escapeHtml(str) {
+            if (!str) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        // 點擊 Modal 背景關閉
+        document.getElementById('courseModal').addEventListener('click', function(e) {
+            if (e.target === this) closeCourseModal();
+        });
+        document.getElementById('clearConfirmModal').addEventListener('click', function(e) {
+            if (e.target === this) closeClearConfirm();
+        });
+    </script>
+</body>
+</html>
